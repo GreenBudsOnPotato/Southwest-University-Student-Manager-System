@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>学生管理系统 · 静态演示</title>
+<link rel="stylesheet" href="https://unpkg.com/ant-design-vue@4/dist/reset.css" />
+<script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+<script src="https://unpkg.com/dayjs@1/dayjs.min.js"></script>
+<script src="https://unpkg.com/ant-design-vue@4/dist/antd.min.js"></script>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+const { createApp, ref, computed, watch } = Vue;
+const { message } = antd;
+
+/* ============ 数据持久化（localStorage 充当轻量数据库） ============ */
+const STORAGE_KEY = 'student-manager-demo:students';
+
+function loadStudents() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) return data;
+    }
+  } catch (e) {}
+  return null;
+}
+function saveStudents(students) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(students));
+  } catch (e) {}
+}
+function clearStudents() {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch (e) {}
+}
+
+/* ============ 固定种子随机数，保证初始示例数据稳定 ============ */
+function createSeededRandom(seed) {
+  return function () {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function generateMockStudents(count) {
+  const random = createSeededRandom(20240101);
+  return Array.from({ length: count }, (_, i) => {
+    const chinese = Math.floor(random() * 51) + 50;
+    const math = Math.floor(random() * 51) + 50;
+    const english = Math.floor(random() * 51) + 50;
+    return {
+      id: 2024001 + i,
+      name: `学生${i + 1}`,
+      gender: i % 2 === 0 ? '男' : '女',
+      age: Math.floor(random() * 6) + 15,
+      chinese,
+      math,
+      english,
+      total: chinese + math + english
+    };
+  });
+}
+
+/* ============ 表格列定义 ============ */
+const columns = [
+  { title: '学号', dataIndex: 'id', key: 'id', width: 120, fixed: 'left', sorter: (a, b) => a.id - b.id },
+  { title: '姓名', dataIndex: 'name', key: 'name', width: 100 },
+  {
+    title: '性别', dataIndex: 'gender', key: 'gender', width: 80,
+    filters: [{ text: '男', value: '男' }, { text: '女', value: '女' }],
+    onFilter: (value, record) => record.gender === value
+  },
+  { title: '年龄', dataIndex: 'age', key: 'age', width: 80, sorter: (a, b) => a.age - b.age },
+  { title: '语文', dataIndex: 'chinese', key: 'chinese', width: 90, sorter: (a, b) => a.chinese - b.chinese },
+  { title: '数学', dataIndex: 'math', key: 'math', width: 90, sorter: (a, b) => a.math - b.math },
+  { title: '英语', dataIndex: 'english', key: 'english', width: 90, sorter: (a, b) => a.english - b.english },
+  { title: '总分', key: 'total', width: 100, sorter: (a, b) => (a.chinese + a.math + a.english) - (b.chinese + b.math + b.english) },
+  { title: '操作', key: 'action', width: 140, fixed: 'right' }
+];
+
+/* ============ 根组件 ============ */
+const App = {
+  template: `
+    <a-layout style="min-height: 100vh">
+      <a-layout-header>
+        <a-row align="middle" justify="space-between" style="height: 100%">
+          <a-col>
+            <a-typography-title :level="3" style="color: #fff; margin: 0">
+              学生管理系统（静态演示版）
+            </a-typography-title>
+          </a-col>
+        </a-row>
+      </a-layout-header>
+
+      <a-layout-content style="padding: 24px">
+        <a-space direction="vertical" size="large" style="display: flex; width: 100%">
+
+          <a-alert
+            message="这是一个纯静态单文件演示页面，通过 CDN 加载 Vue3 + Ant Design Vue，数据保存在浏览器本地存储（localStorage）中，无需服务器和数据库。"
+            type="info"
+            show-icon
+            closable
+          />
+
+          <a-row :gutter="[16, 16]">
+            <a-col :xs="24" :sm="12" :md="6">
+              <a-card>
+                <a-statistic title="学生总数" :value="total" suffix="人" />
+              </a-card>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="6">
+              <a-card>
+                <a-statistic title="平均总分" :value="avgTotal" :precision="1" />
+              </a-card>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="6">
+              <a-card>
+                <a-statistic title="及格率（总分≥180）" :value="passRate" :precision="1" suffix="%" />
+                <a-progress :percent="Number(passRate.toFixed(1))" :show-info="false" size="small" status="active" />
+              </a-card>
+            </a-col>
+            <a-col :xs="24" :sm="12" :md="6">
+              <a-card>
+                <a-statistic title="优秀率（总分≥270）" :value="excellentRate" :precision="1" suffix="%" />
+                <a-progress :percent="Number(excellentRate.toFixed(1))" :show-info="false" size="small" stroke-color="#eb2f96" />
+              </a-card>
+            </a-col>
+          </a-row>
+
+          <a-card>
+            <template #title>学生信息列表</template>
+            <template #extra>
+              <a-space>
+                <a-popconfirm
+                  title="确定要清空当前数据并恢复为初始示例数据吗？"
+                  ok-text="确定"
+                  cancel-text="取消"
+                  @confirm="handleResetDemo"
+                >
+                  <a-button>重置示例数据</a-button>
+                </a-popconfirm>
+                <a-button type="primary" @click="handleAdd">添加学生</a-button>
+              </a-space>
+            </template>
+
+            <a-row :gutter="[16, 16]" style="margin-bottom: 16px">
+              <a-col :xs="24" :sm="12" :md="8">
+                <a-input-search v-model:value="searchText" placeholder="请输入学号或姓名搜索" allow-clear />
+              </a-col>
+              <a-col :xs="24" :sm="12" :md="6">
+                <a-select v-model:value="genderFilter" placeholder="请选择性别" allow-clear style="width: 100%">
+                  <a-select-option value="男">男</a-select-option>
+                  <a-select-option value="女">女</a-select-option>
+                </a-select>
+              </a-col>
+              <a-col :xs="24" :sm="24" :md="4">
+                <a-button block @click="handleResetFilter">重置筛选</a-button>
+              </a-col>
+            </a-row>
+
+            <a-table
+              :columns="columns"
+              :data-source="filteredDataSource"
+              :pagination="{ pageSize: 10, showSizeChanger: true, showTotal: (t) => \`共 \${t} 条记录\` }"
+              :scroll="{ x: 900 }"
+              row-key="id"
+              bordered
+            >
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'gender'">
+                  <a-tag :color="record.gender === '男' ? 'blue' : 'pink'">{{ record.gender }}</a-tag>
+                </template>
+                <template v-else-if="column.key === 'total'">
+                  <a-typography-text strong>{{ record.total }}</a-typography-text>
+                </template>
+                <template v-else-if="column.key === 'action'">
+                  <a-space>
+                    <a-button type="link" size="small" @click="handleEdit(record)">编辑</a-button>
+                    <a-popconfirm
+                      title="确定要删除该学生吗？"
+                      ok-text="确定"
+                      cancel-text="取消"
+                      @confirm="handleDelete(record.id)"
+                    >
+                      <a-button type="link" danger size="small">删除</a-button>
+                    </a-popconfirm>
+                  </a-space>
+                </template>
+              </template>
+              <template #emptyText>
+                <a-empty description="暂无学生数据" />
+              </template>
+            </a-table>
+          </a-card>
+        </a-space>
+      </a-layout-content>
+
+      <a-layout-footer style="text-align: center">
+        学生管理系统 · 静态演示版 ©2026
+      </a-layout-footer>
+
+      <a-modal
+        :title="formTitle"
+        :open="formVisible"
+        :confirm-loading="confirmLoading"
+        ok-text="保存"
+        cancel-text="取消"
+        destroy-on-close
+        @ok="handleFormOk"
+        @cancel="handleFormCancel"
+      >
+        <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
+          <a-row :gutter="16">
+            <a-col :span="12">
+              <a-form-item label="学号" name="id">
+                <a-input-number v-model:value="form.id" :disabled="isEdit" :min="1" style="width: 100%" placeholder="请输入学号" />
+              </a-form-item>
+            </a-col>
+            <a-col :span="12">
+              <a-form-item label="姓名" name="name">
+                <a-input v-model:value="form.name" placeholder="请输入姓名" />
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <a-row :gutter="16">
+            <a-col :span="12">
+              <a-form-item label="性别" name="gender">
+                <a-radio-group v-model:value="form.gender">
+                  <a-radio value="男">男</a-radio>
+                  <a-radio value="女">女</a-radio>
+                </a-radio-group>
+              </a-form-item>
+            </a-col>
+            <a-col :span="12">
+              <a-form-item label="年龄" name="age">
+                <a-input-number v-model:value="form.age" :min="1" :max="100" style="width: 100%" placeholder="请输入年龄" />
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <a-row :gutter="16">
+            <a-col :span="8">
+              <a-form-item label="语文" name="chinese">
+                <a-input-number v-model:value="form.chinese" :min="0" :max="150" style="width: 100%" placeholder="0~150" />
+              </a-form-item>
+            </a-col>
+            <a-col :span="8">
+              <a-form-item label="数学" name="math">
+                <a-input-number v-model:value="form.math" :min="0" :max="150" style="width: 100%" placeholder="0~150" />
+              </a-form-item>
+            </a-col>
+            <a-col :span="8">
+              <a-form-item label="英语" name="english">
+                <a-input-number v-model:value="form.english" :min="0" :max="150" style="width: 100%" placeholder="0~150" />
+              </a-form-item>
+            </a-col>
+          </a-row>
+        </a-form>
+      </a-modal>
+    </a-layout>
+  `,
+  setup() {
+    /* ---- 数据源：本地存储优先，否则用固定种子生成初始数据 ---- */
+    const students = ref(loadStudents() ?? generateMockStudents(46));
+    watch(students, (val) => saveStudents(val), { deep: true });
+
+    /* ---- 统计 ---- */
+    const total = computed(() => students.value.length);
+    const avgTotal = computed(() => {
+      if (!total.value) return 0;
+      return students.value.reduce((acc, cur) => acc + Number(cur.total || 0), 0) / total.value;
+    });
+    const passRate = computed(() => {
+      if (!total.value) return 0;
+      return (students.value.filter((s) => s.total >= 180).length / total.value) * 100;
+    });
+    const excellentRate = computed(() => {
+      if (!total.value) return 0;
+      return (students.value.filter((s) => s.total >= 270).length / total.value) * 100;
+    });
+
+    /* ---- 搜索 / 筛选 ---- */
+    const searchText = ref('');
+    const genderFilter = ref(undefined);
+    const filteredDataSource = computed(() => {
+      let data = [...students.value];
+      if (searchText.value) {
+        const text = searchText.value.trim().toLowerCase();
+        data = data.filter(
+          (item) => String(item.id).includes(text) || item.name.toLowerCase().includes(text)
+        );
+      }
+      if (genderFilter.value) {
+        data = data.filter((item) => item.gender === genderFilter.value);
+      }
+      return data;
+    });
+    const handleResetFilter = () => {
+      searchText.value = '';
+      genderFilter.value = undefined;
+    };
+
+    /* ---- 新增 / 编辑弹窗 ---- */
+    const formVisible = ref(false);
+    const confirmLoading = ref(false);
+    const formRef = ref();
+    const currentEditData = ref(null);
+    const isEdit = computed(() => !!currentEditData.value);
+    const formTitle = computed(() => (isEdit.value ? '编辑学生信息' : '添加学生信息'));
+
+    const defaultForm = () => ({
+      id: undefined, name: '', gender: '男', age: 18,
+      chinese: undefined, math: undefined, english: undefined
+    });
+    const form = ref(defaultForm());
+
+    const rules = {
+      id: [{ required: true, type: 'number', message: '请输入学号' }],
+      name: [{ required: true, message: '请输入姓名' }],
+      gender: [{ required: true, message: '请选择性别' }],
+      age: [{ required: true, type: 'number', message: '请输入年龄' }],
+      chinese: [{ required: true, type: 'number', message: '请输入语文成绩' }],
+      math: [{ required: true, type: 'number', message: '请输入数学成绩' }],
+      english: [{ required: true, type: 'number', message: '请输入英语成绩' }]
+    };
+
+    const handleAdd = () => {
+      currentEditData.value = null;
+      form.value = defaultForm();
+      formVisible.value = true;
+    };
+    const handleEdit = (record) => {
+      currentEditData.value = record;
+      form.value = { ...record };
+      formVisible.value = true;
+    };
+    const handleDelete = (id) => {
+      const index = students.value.findIndex((item) => item.id === id);
+      if (index !== -1) {
+        students.value.splice(index, 1);
+        message.success('删除成功');
+      }
+    };
+    const handleFormOk = () => {
+      formRef.value.validate().then(() => {
+        confirmLoading.value = true;
+        setTimeout(() => {
+          const data = {
+            ...form.value,
+            total: form.value.chinese + form.value.math + form.value.english
+          };
+          confirmLoading.value = false;
+
+          if (currentEditData.value) {
+            const index = students.value.findIndex((item) => item.id === currentEditData.value.id);
+            if (index !== -1) students.value[index] = data;
+            message.success('修改成功');
+          } else {
+            const exists = students.value.some((item) => item.id === data.id);
+            if (exists) {
+              message.error('该学号已存在，请重新输入');
+              return;
+            }
+            students.value.push(data);
+            message.success('添加成功');
+          }
+          formVisible.value = false;
+        }, 300);
+      }).catch(() => {});
+    };
+    const handleFormCancel = () => {
+      formVisible.value = false;
+    };
+
+    /* ---- 重置为初始示例数据 ---- */
+    const handleResetDemo = () => {
+      clearStudents();
+      students.value = generateMockStudents(46);
+      message.success('已恢复为初始示例数据');
+    };
+
+    return {
+      columns, students, total, avgTotal, passRate, excellentRate,
+      searchText, genderFilter, filteredDataSource, handleResetFilter,
+      formVisible, confirmLoading, formRef, form, rules, isEdit, formTitle,
+      handleAdd, handleEdit, handleDelete, handleFormOk, handleFormCancel, handleResetDemo
+    };
+  }
+};
+
+createApp(App).use(antd).mount('#app');
+</script>
+</body>
+</html>
