@@ -119,6 +119,7 @@ npm run build
 ```
 
 > 说明：本项目使用 Vue 3 + Vite，运行前请确保已安装 Node.js（推荐版本 18+）。
+> 您可以在本页面[releases](https://github.com/GreenBudsOnPotato/Southwest-University-Student-Manager-System/releases) 选项卡下载预构建版本
 
 ## 数据模型说明
 
